@@ -52,20 +52,34 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(request.mode === 'navigate' ? page(request) : asset(request));
 });
 
+// How long a page request may go unanswered before the cached release is shown instead.
+const PAGE_TIMEOUT_MS = 4000;
+
 // Pages: always ask the network first so a new release shows up as soon as it is deployed. Offline,
 // fall back to this release's own copy of the page, whose module URLs all point into the same cache.
 // Network responses are deliberately not stored: a newer page must not be paired with older modules.
+// A connection that is up but never answers ("lie-fi") would otherwise keep the screen blank until
+// the browser gives up, so after PAGE_TIMEOUT_MS the cached page is shown; the late answer is dropped.
 async function page(request) {
-  try {
-    return await fetch(request);
-  } catch (err) {
-    const path = new URL(request.url).pathname;
-    if (path === SCOPE || path === `${SCOPE}index.html`) {
-      const shell = await (await caches.open(CACHE)).match('./');
-      if (shell) return shell;
-    }
-    throw err;
-  }
+  const network = fetch(request);
+  network.catch(() => {}); // handled below; keeps a failure during the cache lookup from being reported as unhandled
+  const path = new URL(request.url).pathname;
+  const shell =
+    path === SCOPE || path === `${SCOPE}index.html` ? await (await caches.open(CACHE)).match('./') : undefined;
+  if (!shell) return network;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(shell), PAGE_TIMEOUT_MS);
+    network.then(
+      (res) => {
+        clearTimeout(timer);
+        resolve(res);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(shell);
+      },
+    );
+  });
 }
 
 // Everything else is content-addressed or rarely changes: serve this release's copy, else the network.
