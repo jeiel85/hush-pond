@@ -6,6 +6,9 @@ import { renderFloor, renderVignette, Caustics } from './pond.js';
 import { paletteAt, blendPalette } from './sky.js';
 import { TAU, clamp, hashSeed, makeCanvas, mulberry32, rnd } from './util.js';
 
+/** Upper bound on the static floor canvas (4K worth of pixels, about 33 MB). */
+export const MAX_FLOOR_PIXELS = 3840 * 2160;
+
 const SHADOW_SCALE = 0.25; // shadows are drawn small and scaled up, which blurs them for free
 
 export function autoKoiCount(w, h) {
@@ -54,7 +57,10 @@ export class World {
     this.h = h;
     this.dpr = dpr;
     this.unit = clamp(Math.sqrt(w * h) / 1100, 0.55, 2);
-    this.floor = renderFloor(this.seed, w, h, dpr, this.unit);
+    // The floor is stretched to the viewport when drawn, so its resolution can be capped: a wallpaper
+    // spanning several monitors would otherwise allocate a floor canvas of hundreds of MB.
+    const floorDpr = Math.min(dpr, Math.sqrt(MAX_FLOOR_PIXELS / (w * h)));
+    this.floor = renderFloor(this.seed, w, h, floorDpr, this.unit);
     this.shadow.width = Math.ceil(w * SHADOW_SCALE);
     this.shadow.height = Math.ceil(h * SHADOW_SCALE);
     this.flora.layout(this);
